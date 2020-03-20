@@ -13,11 +13,17 @@
 2. Retrieve
 
    optional (主键-编码-名称)
+
    object (主键-编码-名称)
+
    vo (主键-编码-名称)
+
    page - object （查询条件）
+
    page - vo（查询条件）
+
    exits - code（新增判断模式、更新判断模式）
+
    exits - name（新增判断模式、更新判断模式）
 
 3. Update
