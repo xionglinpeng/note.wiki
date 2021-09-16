@@ -44,7 +44,223 @@
 
 ## 实现
 
+```java
+package com.violet.algorithm;
 
+import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
+
+public class SkipList<E extends Comparable<? super E>> {
+
+    private static final int MAX_LEVEL = 32;
+
+    private final Node<E> head = new Node<>(null, MAX_LEVEL);
+
+    private int level = 1;
+
+    private int size;
+
+    public int size() {
+        return size;
+    }
+
+    public boolean isEmpty() {
+        return size() == 0;
+    }
+
+    public boolean contains(E e) {
+        int l = level;
+        Node<E> cur = head;
+        for (int i = l - 1; i >= 0; i--) {
+            E item = null;
+            while (cur.next[i] != null && (item = cur.next[i].item).compareTo(e) < 0)
+                cur = cur.next[i];
+            if (item != null && item.compareTo(e) == 0)
+                return true;
+        }
+        return false;
+    }
+
+
+    public Object[] toArray() {
+        Object[] result = new Object[size];
+        int i = 0;
+        for (Node<E> x = head.next[0]; x != null; x = x.next[0])
+            result[i++] = x.item;
+        return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    public <T> T[] toArray(T[] a) {
+        if (a.length < size)
+            a = (T[]) java.lang.reflect.Array.newInstance(
+                    a.getClass().getComponentType(), size);
+        int i = 0;
+        Object[] result = a;
+        for (Node<E> x = head.next[0]; x != null; x = x.next[0])
+            result[i++] = x.item;
+
+        if (a.length > size)
+            a[size] = null;
+
+        return a;
+    }
+
+    public boolean add(E e) {
+        int l = level;
+        Node<E> cur = head;
+        @SuppressWarnings("unchecked")
+        Node<E>[] before = (Node<E>[]) new Node<?>[l + 1];
+        for (int i = l - 1; i >= 0; i--) {
+            E item = null;
+            while (cur.next[i] != null && (item = cur.next[i].item).compareTo(e) < 0)
+                cur = cur.next[i];
+            if (item != null && item.compareTo(e) == 0)
+                return false;
+            before[i] = cur;
+        }
+        int lr = randomLevel();
+        if (lr > level && lr <= MAX_LEVEL) {
+            before[lr - 1] = head;
+            level = lr;
+        }
+        Node<E> n = new Node<>(e, lr);
+        for (int j = 0; j < lr; j++) {
+            n.next[j] = before[j].next[j];
+            before[j].next[j] = n;
+        }
+        size++;
+        return true;
+    }
+
+    private int randomLevel() {
+        int l = 1;
+        for (int i = 0; i < level; i++)
+            if ((ThreadLocalRandom.current().nextInt() & 0x3) == 0)
+                l++;
+        return l;
+    }
+
+    public boolean remove(E e) {
+        int l = level;
+        Node<E> cur = head;
+        boolean find = false;
+        @SuppressWarnings("unchecked")
+        Node<E>[] before = (Node<E>[]) new Node<?>[l];
+        for (int i = l - 1; i >= 0; i--) {
+            E item = null;
+            while (cur.next[i] != null && (item = cur.next[i].item).compareTo(e) < 0)
+                cur = cur.next[i];
+            if (item != null && item.compareTo(e) == 0) {
+                before[i] = cur;
+                find = true;
+            }
+        }
+        if (find) {
+            for (int i = 0; i < before.length; i++) {
+                if (before[i] == null)
+                    break;
+                before[i].next[i] = before[i].next[i].next[i];
+            }
+            size--;
+        }
+        return find;
+    }
+
+    public void clear() {
+        for (Node<E> x = head; x != null; ) {
+            Node<E> next = x.next[0];
+            Arrays.fill(x.next, null);
+            x = next;
+        }
+        level = 1;
+        size = 0;
+    }
+
+    static final class Node<E> {
+
+        private final E item;
+
+        private final Node<E>[] next;
+
+        @SuppressWarnings("unchecked")
+        public Node(E item, int level) {
+            this.item = item;
+            this.next = (Node<E>[]) new Node<?>[level];
+        }
+    }
+
+    @Override
+    public String toString() {
+        StringBuilder draw = new StringBuilder();
+        for (int i = level - 1; i >= 0; i--) {
+            StringBuilder down = new StringBuilder();
+            boolean l = i > 0;
+            draw.append("Head");
+            if (l) down.append("  ↓ ");
+            Node<E> x = head;
+            while ((x = x.next[0]) != null) {
+                if (x.next.length > i) {
+                    draw.append("——→").append(x.item);
+                    if (l) down.append("   ↓");
+                } else {
+                    draw.append("————");
+                    if (l) down.append("    ");
+                }
+            }
+            draw.append("\n");
+            if (down.length() > 0)
+                draw.append(down).append("\n");
+        }
+        return draw.toString();
+    }
+
+    public static void main(String[] args) {
+        SkipList<Integer> list = new SkipList<>();
+        list.add(8);
+//        System.out.println(list);
+        list.add(5);
+//        System.out.println(list);
+        list.add(4);
+//        System.out.println(list);
+        list.add(6);
+//        System.out.println(list);
+        list.add(2);
+//        System.out.println(list);
+        list.add(3);
+//        System.out.println(list);
+        list.add(10);
+//        System.out.println(list);
+        list.add(1);
+//        System.out.println(list);
+        list.add(9);
+//        System.out.println(list);
+        list.add(7);
+//        System.out.println(list);
+        //list.clear();
+        System.out.println(list);
+        System.out.println("----------------------------------");
+//        System.out.println(list.contains(6));
+//        System.out.println(list.contains(8));
+//        System.out.println(list.contains(11));
+
+//        System.out.println("remove : " + list.remove(5));
+//        System.out.println(list);
+        System.out.println(list.size());
+
+        System.out.println(Arrays.toString(list.toArray()));
+        Integer[] integers = list.toArray(new Integer[0]);
+        System.out.println(Arrays.toString(integers));
+
+        SkipList<Integer> list1 = new SkipList<>();
+        for (int i = 0; i < 10000; i++) {
+            list1.add(i);
+        }
+        System.out.println(list1);
+    }
+}
+
+```
 
 ## JDK Skiplist
 
