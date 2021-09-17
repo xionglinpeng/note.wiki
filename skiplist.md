@@ -61,8 +61,8 @@
 4. 元素9与第一层索引（Level 1）的9比较，等于9，元素查找成功。
 
 > 上面的例子中：
-  - 数据量并不大，即使加了三层索引，查找效率提升也并不明显。当数据量增大时，效率将明显提升。
-  - 查找元素9是相对元素5,8来说最耗时的操作，但它的查找次数仍然小于线性查找。
+>  - 数据量并不大，即使加了三层索引，查找效率提升也并不明显。当数据量增大时，效率将明显提升。
+>  - 查找元素9是相对元素5,8来说最耗时的操作，但它的查找次数仍然小于线性查找。
 
 ## 性能分析
 
@@ -77,7 +77,7 @@ MaxLevel+1个指针。因此，除了存储n个元素(也就是n*sizeof(element)
 
 ## Java实现
 
-跳跃表的随机算法：
+**跳跃表的随机算法**：
 
 **理想的跳跃表结构是Li层的元素是个Li-1层的1/2**。因此，只需要在插入元素时，尽量保证上一层的元素个数是下一层的1/2，跳跃表就能成为理想的跳跃表。
 
@@ -262,57 +262,34 @@ public class SkipList<E extends Comparable<? super E>> {
 }
 ```
 
-
+_测试Main方法：_
 
 ```java
-    public static void main(String[] args) {
-        SkipList<Integer> list = new SkipList<>();
-        list.add(8);
-//        System.out.println(list);
-        list.add(5);
-//        System.out.println(list);
-        list.add(4);
-//        System.out.println(list);
-        list.add(6);
-//        System.out.println(list);
-        list.add(2);
-//        System.out.println(list);
-        list.add(3);
-//        System.out.println(list);
-        list.add(10);
-//        System.out.println(list);
-        list.add(1);
-//        System.out.println(list);
-        list.add(9);
-//        System.out.println(list);
-        list.add(7);
-//        System.out.println(list);
-        //list.clear();
-        System.out.println(list);
-        System.out.println("----------------------------------");
-//        System.out.println(list.contains(6));
-//        System.out.println(list.contains(8));
-//        System.out.println(list.contains(11));
-
-//        System.out.println("remove : " + list.remove(5));
-//        System.out.println(list);
-        System.out.println(list.size());
-
-        System.out.println(Arrays.toString(list.toArray()));
-        Integer[] integers = list.toArray(new Integer[0]);
-        System.out.println(Arrays.toString(integers));
-
-        SkipList<Integer> list1 = new SkipList<>();
-        for (int i = 0; i < 10000; i++) {
-            list1.add(i);
-        }
-        System.out.println(list1);
-    }
+public static void main(String[] args) {
+    SkipList<Integer> list = new SkipList<>();
+    list.add(8);
+    list.add(5);
+    list.add(4);
+    list.add(6);
+    list.add(2);
+    list.add(3);
+    list.add(10);
+    list.add(1);
+    list.add(9);
+    list.add(7);
+    System.out.println(list);
+}
 ```
-
-
-
-
+_跳表结构：_
+```
+Head——————————————————————→6————————————————
+  ↓                        ↓                
+Head——————————————→4——————→6——→7——————————→10
+  ↓                ↓       ↓   ↓           ↓
+Head——→1——————————→4——————→6——→7——→8——————→10
+  ↓    ↓           ↓       ↓   ↓   ↓       ↓
+Head——→1——→2——→3——→4——→5——→6——→7——→8——→9——→10
+```
 
 ## JDK Skiplist
 
