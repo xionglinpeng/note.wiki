@@ -1,0 +1,5 @@
+- String
+- List → ziplist + quicklist
+- Hash → ziplist + hashtable
+- Set → 
+- Zset → ziplist + skiplist
