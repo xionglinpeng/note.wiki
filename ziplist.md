@@ -1,3 +1,11 @@
+https://www.cnblogs.com/codebear/p/13446015.html
+
+https://blog.csdn.net/weixin_42419762/article/details/103835322
+
+https://cloud.tencent.com/developer/article/1666793
+
+https://www.cnblogs.com/virgosnail/p/9542470.html
+
 byte的取值范围为-128~127，占用1个字节（-2的7次方到2的7次方-1）
 
 short的取值范围为-32768~32767，占用2个字节（-2的15次方到2的15次方-1）
