@@ -1,3 +1,20 @@
+byte的取值范围为-128~127，占用1个字节（-2的7次方到2的7次方-1）
+
+short的取值范围为-32768~32767，占用2个字节（-2的15次方到2的15次方-1）
+
+int的取值范围为（-2147483648~2147483647），占用4个字节（-2的31次方到2的31次方-1）
+
+long的取值范围为（-9223372036854774808~9223372036854774807），占用8个字节（-2的63次方到2的63次方-1）。
+
+
+3.ziplist与linkedlist对比
+1.ziplist与双端linkedlist非常相似，但是在存储数据时没有使用指针
+2.双端linkedlist 中的每个节点有3个指针，前向指针，后向指针，数据指针。
+在64位系统中指针要占据8字节的内存，对于小对象列表来说，效率很低。
+ziplist中Entry之间没有指针，而是使用数组，节省空间。
+3.ziplist是CPU和内存妥协的产物，ziplist有效的节省内存，但是会比linkedlist消耗CPU,ziplist插入新的元素需要重新分配内存。
+所以redis在小对象时才使用ziplist
+
 ```
 ziplist {
     uint32_t zlbytes;
@@ -7,7 +24,7 @@ ziplist {
     entry entry[zllen];
 }
 ```
-##　简介
+## 简介
 
 ziplist是一种特殊编码的双链表，它的内存利用率非常高。它同时存储字符串和整数值，其中整数被编码为实际整数，而不是一系列字符。它允许在O(1)时间内在列表的任意一侧进行推入和弹出操作。但是，因为每个操作都需要重新分配ziplist所使用的内存，所以实际的复杂性与ziplist所使用的内存数量有关。
 
@@ -16,13 +33,21 @@ ziplist是一种特殊编码的双链表，它的内存利用率非常高。它�
 
 ## ziplist总体布局
 
-ziplist的总体布局如下所示：
+ziplist的总体布局如下图所示：
+
 
 ```
 <zlbytes> <zltail> <zllen> <entry> <entry> ... <entry> <zlend>
 ```
 
 NOTE: all fields are stored in little endian, if not specified otherwise.
+
+- zlbytes：zlbytes是一个无符号整数，类型为`uint32_t`，占4个字节。zlbytes用于保存ziplist所占用的字节数，包括zlbytes字段本身所占用的4个字节。
+- zltail：
+- zllen：
+- entry：
+- zlend：
+
 
 <uint32_t zlbytes> 是一个无符号整数，用于保存ziplist所占用的字节数，包括zbytes字段本身的四个字节。这个值需要存储，以便能够调整整个结构的大小，而不需要首先遍历它。
 
@@ -43,11 +68,7 @@ NOTE: all fields are stored in little endian, if not specified otherwise.
 
 
 
-- zlbytes：ziplist包含的总字节数。
-- zltail：ziplist内最后一项的偏移量。
-- zllen：ziplist的长度，即entry的数量。
-- entry：
-- zlend：
+
 
 
 ## ziplist entries
