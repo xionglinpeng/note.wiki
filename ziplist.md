@@ -1,102 +1,50 @@
-https://www.cnblogs.com/codebear/p/13446015.html
+# ziplist
 
-https://blog.csdn.net/weixin_42419762/article/details/103835322
+[TOC]
 
-https://cloud.tencent.com/developer/article/1666793
+![](images/rabbit-1.jpg)
 
-https://www.cnblogs.com/virgosnail/p/9542470.html
-
-byte的取值范围为-128~127，占用1个字节（-2的7次方到2的7次方-1）
-
-short的取值范围为-32768~32767，占用2个字节（-2的15次方到2的15次方-1）
-
-int的取值范围为（-2147483648~2147483647），占用4个字节（-2的31次方到2的31次方-1）
-
-long的取值范围为（-9223372036854774808~9223372036854774807），占用8个字节（-2的63次方到2的63次方-1）。
-
-
-3.ziplist与linkedlist对比
-1.ziplist与双端linkedlist非常相似，但是在存储数据时没有使用指针
-2.双端linkedlist 中的每个节点有3个指针，前向指针，后向指针，数据指针。
-在64位系统中指针要占据8字节的内存，对于小对象列表来说，效率很低。
-ziplist中Entry之间没有指针，而是使用数组，节省空间。
-3.ziplist是CPU和内存妥协的产物，ziplist有效的节省内存，但是会比linkedlist消耗CPU,ziplist插入新的元素需要重新分配内存。
-所以redis在小对象时才使用ziplist
-
-```
-ziplist {
-    uint32_t zlbytes;
-    uint32_t zltail;
-    uint16_t zllen;
-    uint8_t zlend;
-    entry entry[zllen];
-}
-```
 ## 简介
 
 ziplist是一种特殊编码的双链表，它的内存利用率非常高。它同时存储字符串和整数值，其中整数被编码为实际整数，而不是一系列字符。它允许在O(1)时间内在列表的任意一侧进行推入和弹出操作。但是，因为每个操作都需要重新分配ziplist所使用的内存，所以实际的复杂性与ziplist所使用的内存数量有关。
 
 ziplist是一个以时间换空间的算法，随着空间越大，所消耗的时间也就越多，因此，为了找到时间与空间的之间的平衡，注定了ziplist不能存储大数据。
 
-> The ziplist is a specially encoded dually linked list that is designed to be very memory efficient. It stores both strings and integer values, where integers are encoded as actual integers instead of a series of characters. It allows push and pop operations on either side of the list in O(1) time. However, because every operation requires a reallocation of the memory used by the ziplist, the actual complexity is related to the amount of memory used by the ziplist.
-
 
 ## ziplist总体布局
 
 ziplist的总体布局如下图所示：
 
+![](images/ziplist-1.png)
 
-```
-<zlbytes> <zltail> <zllen> <entry> <entry> ... <entry> <zlend>
-```
+NOTE: 如果没有另外指定，所有字段都存储在小端序中。
 
-NOTE: all fields are stored in little endian, if not specified otherwise.
+- `<zlbytes>`：zlbytes是一个无符号整数，类型为`uint32_t`，占4个字节。zlbytes用于保存ziplist所占用的字节数，即当前ziplist的所占用的内存大小。包括zlbytes字段本身所占用的4个字节。通过该字段可以方便的调整ziplist的大小，而不需要首先遍历列表以知道ziplist的大小。
+- `<zltail>`：zltail是一个无符号整数，类型为`uint32_t`，占4个字节。zltail用于记录列表当中最后一项的偏移量。通过该字段记录的偏移量可以快速的在ziplist末尾执行弹出操作，而不需要通过遍历列表的方式知道ziplist末尾的偏移量。
+- `<zllen>`：zllen是一个无符号整数，类型为`uint16_t`，占2个字节。zllen用于记录entry的数量。当entry的数量超过2^16-2个时，zllen被设置为2^16-1（2个字节最大只能记录2^16-1个），需要通过遍历整个列表才能知道它包含多少个entry。
+- `<entry>`：ziplist的具体数据的存储结构。下一节说明。
+- `<zlend>`：zlend是一个无符号整数，类型为`uint8_t`，占1个字节。zlend标识ziplist结束的特殊Entry（zlend也属于entry），被编码为等于255的单个字节，即二进制的8个位全是1（`1111 1111`）。
 
-- zlbytes：zlbytes是一个无符号整数，类型为`uint32_t`，占4个字节。zlbytes用于保存ziplist所占用的字节数，包括zlbytes字段本身所占用的4个字节。
-- zltail：
-- zllen：
-- entry：
-- zlend：
+> uint32_t → 4bytes —— 可以认为等价于Java的`int`类型。注意，zlbytes是无符号整数，而Java的`int`类型是有符号的。
+>
+> uint16_t → 2bytes —— 可以认为等价于Java的`short`类型，注意，zllen是无符号整数，而Java的`short`类型是有符号的
+>
+> uint8_t → 1byte  —— 可以认为等价于Java的`byte`类型，注意，zlend是无符号整数，而Java的`byte`类型是有符号的
 
+**ziplist主体字段大小**
 
-<uint32_t zlbytes> 是一个无符号整数，用于保存ziplist所占用的字节数，包括zbytes字段本身的四个字节。这个值需要存储，以便能够调整整个结构的大小，而不需要首先遍历它。
-
-> <uint32_t zlbytes> is an unsigned integer to hold the number of bytes that the ziplist occupies, including the four bytes of the zlbytes field itself. This value needs to be stored to be able to resize the entire structure without the need to traverse it first.
-> 
-
-<uint32_t zltail> 是列表中最后一项的偏移量。这允许在列表的远端执行弹出操作，而不需要进行完整遍历。
-
-> <uint32_t zltail> is the offset to the last entry in the list. This allows a pop operation on the far side of the list without the need for full traversal.
-
-<uint16_t zllen>为条目数。当有超过2^16-2项时，这个值被设置为2^16-1，我们需要遍历整个列表来知道它包含了多少项。
-
-> <uint16_t zllen> is the number of entries. When there are more than 2^16-2 entries, this value is set to 2^16-1 and we need to traverse the entire list to know how many items it holds.
-
-<uint8_t zlend>是表示ziplist结束的特殊条目。被编码为等于255的单个字节。没有其他正常的条目以设置为255的字节开始。
-
-> <uint8_t zlend> is a special entry representing the end of the ziplist. Is encoded as a single byte equal to 255. No other normal entry starts with a byte set to the value of 255.
-
-
-
-
+![](images/ziplist-2.png)
 
 
 ## ziplist entries
 
-ziplist中的每个条目都以包含两段信息的元数据作为前缀。首先，存储前一个条目的长度，以便能够从后到前遍历列表。其次，提供了条目编码。它表示条目类型、整数或字符串，如果是字符串，它还表示字符串有效负载的长度。一个完整的条目是这样存储的：
+ziplist中的每个Entry都以包含两段信息的元数据作为前缀。首先，存储的是前一个entry的长度（prevlen），用以能够从后向前遍历列表。其次，是entry的编码（encoding），它表示entry的类型——整数或字符串。如果是字符串，它还表示字符串有效负载的长度。一个完整的entry是这样存储的，如下图所示：
+![](images/ziplist-3.png)
 
-> Every entry in the ziplist is prefixed by metadata that contains two pieces of information. First, the length of the previous entry is stored to be able to traverse the list from back to front. Second, the entry encoding is provided. It represents the entry type, integer or string, and in the case of strings it also represents the length of the string payload. So a complete entry is stored like this:
+- prevlen：前一个Entry的长度，便于能够从后向前遍历列表。
+- encoding：表示Entry的类型——整数或字符串。如果是字符串，它还标识字符串有效负载长度。
 
-```
-<prevlen> <encoding> <entry-data>
-```
-
-- prevlen：前一个Entry的长度，便于能够从后到前遍历列表。
-- encoding：表示条目的类型——整数或字符串。如果是字符串，它还标识字符串有效负载长度。
-
-有时编码表示条目本身，就像我们后面会看到的小整数。在这种情况下，<entry-data>部分丢失了，我们可以：
-
-> Sometimes the encoding represents the entry itself, like for small integers as we'll see later. In such a case the <entry-data> part is missing, and we could have just:
+有时encoding表示Entry本身，就像我们后面会看到的小整数。在这种情况下，`<entry-data>`部分丢失了，如下所示：
 
 ```
 <prevlen> <encoding>
@@ -104,112 +52,143 @@ ziplist中的每个条目都以包含两段信息的元数据作为前缀。首�
 
 ### prevlen 
 
-前一个条目<prevlen>的长度以以下方式编码:如果这个长度小于254字节，它只会消耗一个表示长度的无符号8位整数的字节。当长度大于等于254时，它将消耗5个字节。第一个字节设置为254 (FE)，表示后面有一个更大的值。剩下的4个字节将前一个条目的长度作为值。
+`<prevlen>`（前一个Entry的长度）以以下方式编码：
 
-> The length of the previous entry, <prevlen>, is encoded in the following way: If this length is smaller than 254 bytes, it will only consume a single byte representing the length as an unsigned 8 bit integer. When the length is greater than or equal to 254, it will consume 5 bytes. The first byte is set to 254 (FE) to indicate a larger value is following. The remaining 4 bytes take the length of the previous entry as value.
+- 如果前一个Entry的长度小于254个字节，`<prevlen>`将消耗1个字节（无符号8位整数）记录。
 
-So practically an entry is encoded in the following way:
-所以实际上一个条目是按以下方式编码的
+- 如果前一个Entry的长度大于254个字节，`<prevlen>`将消耗5个字节记录，其中第1个字节固定设置为254(FE)，表示前一个Entry的长度大于254个字节。剩下的4个字节（无符号小端）记录前一个Entry的实际长度。
 
+所以实际上一个Entry是以以下方式编码：
+
+```
 <prevlen from 0 to 253> <encoding> <entry>
+```
 
-Or alternatively if the previous entry length is greater than 253 bytes the following encoding is used:
-或者，如果前一个条目长度大于253字节，则使用以下编码
+或者，如果前一个Entry的长度大于254个字节，则使用以下方式编码：
 
+```
 0xFE <4 bytes unsigned little endian prevlen> <encoding> <entry>
+```
+
+如下图所示：
+
+![](images/ziplist-entry-prevlen.png)
+
+> 254十，十六，二进制表示：254 = FE = ‭11111110‬
 
 ### encoding
 
-条目的编码字段取决于条目的内容。当条目是一个字符串时，编码的第一个字节的前2位将保存用于存储字符串长度的编码类型，后面是字符串的实际长度。当表项为整数时，前2位均设为1。下面的2位用来指定在这个头文件之后存储什么样的整数。下面是对不同类型和编码的概述。第一个字节总是足以确定条目的类型。
+Entry的encoding字段取决于entry的内容：
 
-> The encoding field of the entry depends on the content of the entry. When the entry is a string, the first 2 bits of the encoding first byte will hold the type of encoding used to store the length of the string, followed by the actual length of the string. When the entry is an integer the first 2 bits are both set to 1. The following 2 bits are used to specify what kind of integer will be stored after this header. An overview of the different types and encodings is as follows. The first byte is always enough to determine the kind of entry.
+- 当entry存储的是一个字符串时，encoding的第一个字节的前2位将保存用于表示存储的字符串的不同长度的编码类型，紧跟在后面的是字符串的实际长度。
+- 当entry存储的是一个整数时，encoding使用1个字节表示，而前2位固定设为1，表示类型为整数。后面6位则用于表示存储的整数的不同长度的编码类型。
 
-Entry的encoding字段取决于entry的内容。
+下面是对不同类型和编码的概述：
 
-- 当entry是一个字符串时，encoding的第一个字节的前2位将保存用于存储字符串长度的编码类型，后面是字符串的实际长度。
-- 当entry是一个整数时，encoding前2位均设为1。
+**entry存储的是一个字符串**
 
+当entry存储的是一个字符串时，encoding的结构如下图所示：
 
+![](images/ziplist-entry-encoding-string.png)
 
+1. `|00pppppp|` - 1 byte
 
+   表示长度小于或等于63字节的字符串值。
 
-- |00pppppp| - 1 byte
+   > "pppppp"（6位无符号）就是用于存储字符串的长度，6位二进制最大能表示十进制63。
 
-  String value with length less than or equal to 63 bytes (6 bits). 长度小于或等于63字节(6位)的字符串值。
+2. `|01pppppp|qqqqqqqq|` - 2 bytes
 
-  "pppppp" represents the unsigned 6 bit length. "pppppp"表示无符号的6位长度。
+   表示长度小于或等于16383字节的字符串值。
 
-- |01pppppp|qqqqqqqq| - 2 bytes
+   > "pppppp|qqqqqqqq"（14位无符号）就是用于存储字符串的长度的位数，14位二进制最大能表示十进制16383。
+   >
+   > IMPORTANT：这个14位数字存储在大端。
 
-   String value with length less than or equal to 16383 bytes (14 bits). 长度小于或等于16383字节(14位)的字符串值
+3. `|10000000|qqqqqqqq|rrrrrrrr|ssssssss|tttttttt|` - 5 bytes
 
-   IMPORTANT: The 14 bit number is stored in big endian. Important：这个14位的数字是存储在大端。
+   表示大于或等于16384字节的字符串值。
 
-- |10000000|qqqqqqqq|rrrrrrrr|ssssssss|tttttttt| - 5 bytes
+   > NOTE：只有第一个字节后面的4个字节才表示字符串的长度（最大2^32-1），而第一个字节的6个低位没有被使用，被设置为零。
+   >
+   > IMPORTANT：这个32位数字存储在大端。
 
-  String value with length greater than or equal to 16384 bytes. 长度大于或等于16384字节的字符串值。
+**entry存储的是一个整数**
 
-  Only the 4 bytes following the first byte represents the length up to 2^32-1. The 6 lower bits of the first byte are not used and are set to zero. 只有第一个字节后面的4个字节表示长度为2^32-1。第一个字节的6个低位没有被使用，被设置为零。
+当entry存储的是一个整数时，encoding的结构如下图所示：
 
-   IMPORTANT: The 32 bit number is stored in big endian. Important：这个32位的数字是存储在大端。
+![](images/ziplist-entry-encoding-integer.png)
 
-- |11000000| - 3 bytes
+1. |11000000| - 3 bytes
+   编码为int16_t的整数（2bytes）。
 
-  Integer encoded as int16_t (2 bytes). 编码为int16_t的整数(2字节)。 
+2. |11010000| - 5 bytes
+   编码为int32_t的整数（4bytes）。
 
-- |11010000| - 5 bytes
+3. |11100000| - 9 bytes
+   编码为int64_t的整数（8bytes）。
 
-  Integer encoded as int32_t (4 bytes). 编码为int32_t的整数(4字节)。
+4. |11110000| - 4 bytes
 
-- |11100000| - 9 bytes
+   编码为24位有符号的整数（3bytes）。
 
-  Integer encoded as int64_t (8 bytes). 编码为int64_t的整数(8字节)。
+5. |11111110| - 2 bytes
 
-- |11110000| - 4 bytes
+   编码为18位有符号的整数（1byte）。
 
-  Integer encoded as 24 bit signed (3 bytes). 编码为24位带符号的整数(3字节)。
+6. |1111xxxx| - （xxxx在0001和1101之间）紧接4位整数。
 
-- |11111110| - 2 bytes
+   0001~1101即0~12之间的无符号整数。因为0000和1111不能使用，所以编码的值实际上是1~13，所以需要在编码的4位值中减去1才能得到正确的值。
 
-  Integer encoded as 8 bit signed (1 byte). 编码为8位带符号的整数(1字节)。
+   > - 0000已经被“编码为24位有符号的整数”使用。
+   >
+   > - 1111已经被“ziplist结束的特殊条目”使用。
+   >
+   > - 这个encoding模式就是前面在介绍ziplist entries时所说到的encoding有时编码表示Entry本身，“xxxx”这4位就是存储的值。其小整数就是0~12之间的无符号整数。
 
-- |1111xxxx| - (with xxxx between 0001 and 1101) immediate 4 bit integer. (XXXX在0001和1101之间)立即4位整数。
+7. |11111111| - ziplist结束的特殊条目。
 
-  Unsigned integer from 0 to 12. The encoded value is actually from 1 to 13 because 0000 and 1111 can not be used, so 1 should be subtracted from the encoded 4 bit value to obtain the right value. 0到12之间的无符号整数。因为0000和1111不能使用，所以编码的值实际上是1到13，所以需要在编码的4位值中减去1才能得到正确的值。
-
-- |11111111| - End of ziplist special entry. ziplist特殊条目结束。
-
-与ziplist头文件类似，所有整数都以小端字节顺序表示，即使在大端字节系统中编译此代码也是如此。
-
-> Like for the ziplist header, all the integers are represented in little endian byte order, even when this code is compiled in big endian systems.
+<div style="color:red">NOTE：与ziplist头文件类似，所有整数都以小端字节顺序表示，即使在大端字节系统中编译此代码也是如此。</div>
 
 ## 实际的ziplist例子
 
-下面的ziplist包含两个元素，分别表示字符串“2”和“5”。它由15个字节组成，我们可以直观地将其分成几个部分：
-
-> The following is a ziplist containing the two elements representing the strings "2" and "5". It is composed of 15 bytes, that we visually split into sections:
+下面的ziplist包含两个entry，分别表示小整数2和5。它由15个字节组成，如下所示：
 
 ```
 [0f 00 00 00] [0c 00 00 00] [02 00] [00 f3] [02 f6] [ff]
       |             |          |       |       |     |
-   zlbytes        zltail    entries   "2"     "5"   end
+   zlbytes        zltail      zllen   "2"     "5"  zlend
 ```
 
-前4个字节表示数字15，这是整个ziplist组成的字节数。第二个4字节是找到最后一个ziplist条目的偏移量，即12，事实上，最后一个条目，即“5”，在ziplist内部的偏移量为12。接下来的16位整数表示ziplist中的元素数，它的值是2，因为里面只有两个元素。最后，“00 f3”是代表数字2的第一个条目。它由前面的条目长度组成，它是零，因为这是我们的第一个条目，字节F3对应于编码|1111xxxx|， xxxx在0001和1101之间。我们需要删除“F”高阶位1111，并从“3”中减去1，因此入口值为“2”。下一个条目的prevlen为02，因为第一个条目正好由两个字节组成。条目本身F6的编码方式与第一个条目完全相同，并且6-1 = 5，因此条目的值是5。最后，特殊的输入FF标志着ziplist的结束。
+分析：
 
-> The first 4 bytes represent the number 15, that is the number of bytes the whole ziplist is composed of. The second 4 bytes are the offset at which the last ziplist entry is found, that is 12, in fact thelast entry, that is "5", is at offset 12 inside the ziplist. The next 16 bit integer represents the number of elements inside the ziplist, its value is 2 since there are just two elements inside. Finally "00 f3" is the first entry representing the number 2. It is composed of the previous entry length, which is zero because this is our first entry, and the byte F3 which corresponds to the encoding |1111xxxx| with xxxx between 0001 and 1101. We need to remove the "F" higher order bits 1111, and subtract 1 from the "3", so the entry value is "2". The next entry has a prevlen of 02, since the first entry is composed of exactly two bytes. The entry itself, F6, is encoded exactly like the first entry, and 6-1 = 5, so the value of the entry is 5. Finally the special entry FF signals the end of the ziplist.
+- 前4个字节是zlbytes，数字15，即当前整个ziplist的大小占15个字节。
 
-在上面的字符串中添加值为“Hello World”的另一个元素可以让我们展示ziplist如何编码小字符串。我们只显示入口本身的十六进制转储。想象上面ziplist中存储“5”的条目后面的字节。
+- 第二个4字节是zltail，数字12，即当前ziplist最后一个entry的偏移量。事实上，最有一个entry是5，在ziplist内存的偏移量为12。
 
-> Adding another element to the above string with the value "Hello World" allows us to show how the ziplist encodes small strings. We'll just show the hex dump of the entry itself. Imagine the bytes as following the entry that stores "5" in the ziplist above:
+- 接下来的2个字节（16位整数）是zllen，数字2，即当前ziplist中的entry数量。
+
+- [00 f3]是ziplist内的第一个entry，其中第一个字节00是prevlen，表示前一个entry的长度，它是零。第二个字节f3是encoding，对应二进制编码1111 0011，xxxx在0001和1101之间，是一个小整数，我们需要删除"F"高阶位1111，并从"3"中减去1，因此实际值为"2"。
+
+- [02 f6]是ziplist内的第二个entry，其中第一个字节02是prevlen，表示前一个entry的长度，它是2，因为前一个entry正好由2个字节组成。第二个字节f6是encoding，对应二进制编码1111 0110，xxxx在0001和1101之间，是一个小整数，我们需要删除“F”高阶位1111，并从“6”中减去1，因此实际值为“5”。
+
+- 最后字节[ff]是zlend，即标识ziplist结束的特殊Entry。
+
+**另一个例子**
+
+在上面的ziplist中添加元素"Hello World"，用以展示ziplist是如何编码小字符串。
+
+只展示字符串"Hello World"编码的十六进制entry（想象添加到了entry之后），编码如下：
 
 ```
 [02] [0b] [48 65 6c 6c 6f 20 57 6f 72 6c 64]
 ```
 
-第一个字节02是前一个条目的长度。下一个字节表示模式|00pppppp|中的编码，这意味着条目是一个长度<pppppp>的字符串，因此0B意味着后面跟着一个11字节的字符串。从第三字节(48)到
+分析：
 
-> The first byte, 02, is the length of the previous entry. The next byte represents the encoding in the pattern |00pppppp| that means that the entry is a string of length <pppppp>, so 0B means that an 11 bytes string follows. From the third byte (48) to the last (64) there are just the ASCII characters for "Hello World".
+- 第一个字节[02]是prevlen —— 前一个entry的长度。
+- 第二个字节[0b]是encoding，对应的二进制编码是0000 1011，该编码的前2位是00，即[0b]是对应模式为`|00pppppp|`的编码，可知当前entry存储的元素是一个长度小于或等于63字节的字符串，后6位（00 1011）为字符串的长度11，即从第三字节(48)到最后一个字节(64)的ASCII字符。
+- [48 65 6c 6c 6f 20 57 6f 72 6c 64]→11个ASCII字符："Hello World"。
 
 ## Appendix
 
@@ -219,4 +198,28 @@ https://github.com/redis/redis/blob/unstable/src/ziplist.c
 
 ### 大端与小端模式
 
+
+
 ### 无符号有符号
+
+
+
+### 数据类型与Java映射
+
+- `uint8_t`|`int8_t` → `byte`：取值范围为`-128~127`，占用1个字节（-2的7次方到2的7次方-1）
+
+- `uint16_t`|`int16_t` → `short`：取值范围为`-32768~32767`，占用2个字节（-2的15次方到2的15次方-1）
+
+- `uint32_t`|`int32_t` →`int`：取值范围为（`-2147483648~2147483647`），占用4个字节（-2的31次方到2的31次方-1）
+
+- `uint64_t`|`int64_t` → `long`：取值范围为（`-9223372036854774808~9223372036854774807`），占用8个字节（-2的63次方到2的63次方-1）。
+
+### ziplist与linkedlist对比
+
+ziplist被称为是一种特殊编码的双链表，但它与linkedlist（双端链表）有什么差异呢？
+
+ziplist与linkedlist组织方式上大体类似，都是一个元素接一个元素。但ziplist在存储数据时没有使用指针，而是以连续内存空间来表示双向链表。而linkedlist中的每个节点都有3个指针——前向指针，后向指针，数据指针。在64位操作系统中，每个指针要占用8个字节的内存，对于小对象的列表来说，非常占用空间，并且效率相对低下。因此与linkedlist相比，ziplist使用内存紧凑的结构（可以类比数组），因此可以极大的节省内存。
+
+ziplist是CPU和内存妥协的产物，ziplist有效的节省了内存，但会比linkedlist消耗更多的CPU资源，因为ziplist插入和删除元素需要重新分配内存。所以ziplist适用于小对象。
+
+ziplist对于值的存储采用了变长的编码方法。对于比较大的值就用较多的字节存储，对于小的值就用较少的字节的存储。
