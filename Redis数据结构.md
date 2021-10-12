@@ -1,4 +1,4 @@
-- String
+- String → sds
 - List → ziplist + quicklist
 - Hash → ziplist + hashtable
 - Set → 
