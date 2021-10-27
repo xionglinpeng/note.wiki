@@ -1,5 +1,5 @@
 - String → sds
 - List → ziplist + quicklist
 - Hash → ziplist + hashtable
-- Set → 
+- Set → intset
 - Zset → ziplist + skiplist
