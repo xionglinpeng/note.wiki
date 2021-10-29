@@ -212,7 +212,15 @@ static intset *intsetUpgradeAndAdd(intset *is, int64_t value) {
 新增元素，将会调用该函数增加集合大小，反之删除元素，将会缩减集合的大小。该函数没有指定要增加或缩减多少，而是直接传递了一个`len`参数用于指定了新集合的大小，因此集合要增加或缩减多少，需要在调用该函数之前确定。
 
 ```c
-/* Resize the intset */static intset *intsetResize(intset *is, uint32_t len) {    // 总字节大小 = 长度 * 编码    uint64_t size = (uint64_t)len*intrev32ifbe(is->encoding);    assert(size <= SIZE_MAX - sizeof(intset));    // 重新分配内存空间    is = zrealloc(is,sizeof(intset)+size);    return is;}
+/* Resize the intset */
+static intset *intsetResize(intset *is, uint32_t len) {
+    // 总字节大小 = 长度 * 编码
+    uint64_t size = (uint64_t)len*intrev32ifbe(is->encoding);
+    assert(size <= SIZE_MAX - sizeof(intset));
+    // 重新分配内存空间
+    is = zrealloc(is,sizeof(intset)+size);
+    return is;
+}
 ```
 
 ### Remove
@@ -220,7 +228,28 @@ static intset *intsetUpgradeAndAdd(intset *is, int64_t value) {
 从集合中删除给定的`value`。如果删除成功，指针`*success`将被赋为`1`，反之，赋为`0`。
 
 ```c
-/* Delete integer from intset */intset *intsetRemove(intset *is, int64_t value, int *success) {    /* 删除元素的编码 */    uint8_t valenc = _intsetValueEncoding(value);    uint32_t pos;    if (success) *success = 0;    /* 编码小于集合的编码，并且能找到元素。同时将会为pos赋值被删除元素的索引。 */    if (valenc <= intrev32ifbe(is->encoding) && intsetSearch(is,value,&pos)) {        uint32_t len = intrev32ifbe(is->length);        /* We know we can delete */        if (success) *success = 1;        /* 已知被删除元素的索引，则将被删除元素之后的所有元素向前移动一格元素位。 */        if (pos < (len-1)) intsetMoveTail(is,pos+1,pos);        /* 缩减集合的大小 */        is = intsetResize(is,len-1);        /* 更新length属性 */        is->length = intrev32ifbe(len-1);    }    return is;}
+/* Delete integer from intset */
+intset *intsetRemove(intset *is, int64_t value, int *success) {
+    /* 删除元素的编码 */
+    uint8_t valenc = _intsetValueEncoding(value);
+    uint32_t pos;
+    if (success) *success = 0;
+    /* 编码小于集合的编码，并且能找到元素。同时将会为pos赋值被删除元素的索引。 */
+    if (valenc <= intrev32ifbe(is->encoding) && intsetSearch(is,value,&pos)) {
+        uint32_t len = intrev32ifbe(is->length);
+
+        /* We know we can delete */
+        if (success) *success = 1;
+
+        /* 已知被删除元素的索引，则将被删除元素之后的所有元素向前移动一格元素位。 */
+        if (pos < (len-1)) intsetMoveTail(is,pos+1,pos);
+        /* 缩减集合的大小 */
+        is = intsetResize(is,len-1);
+        /* 更新length属性 */
+        is->length = intrev32ifbe(len-1);
+    }
+    return is;
+}
 ```
 
 ### Find
@@ -228,7 +257,13 @@ static intset *intsetUpgradeAndAdd(intset *is, int64_t value) {
 确定一个`value`是否属于集合中的元素。要满足两个条件：一是查找的`value`的编码要小于等于集合的编码，二是`value`在集合中被找到。
 
 ```c
-/* Determine whether a value belongs to this set */uint8_t intsetFind(intset *is, int64_t value) {    /* 查找元素的编码 */    uint8_t valenc = _intsetValueEncoding(value);    /* 编码小于集合的编码，并且找到元素 */    return valenc <= intrev32ifbe(is->encoding) && intsetSearch(is,value,NULL);}
+/* Determine whether a value belongs to this set */
+uint8_t intsetFind(intset *is, int64_t value) {
+    /* 查找元素的编码 */
+    uint8_t valenc = _intsetValueEncoding(value);
+    /* 编码小于集合的编码，并且找到元素 */
+    return valenc <= intrev32ifbe(is->encoding) && intsetSearch(is,value,NULL);
+}
 ```
 
 ### Search
@@ -236,7 +271,51 @@ static intset *intsetUpgradeAndAdd(intset *is, int64_t value) {
 搜索`value`在集合中的位置。当在集合中找到时返回`1`，并且会将`value`在集合中的位置索引赋给参数指针`*pos`。如果没有在集合中找到，则会将参数指针`*pos`赋值为可以插入`value`的位置索引。
 
 ```c
-/* Search for the position of "value". Return 1 when the value was found and * sets "pos" to the position of the value within the intset. Return 0 when * the value is not present in the intset and sets "pos" to the position * where "value" can be inserted. */static uint8_t intsetSearch(intset *is, int64_t value, uint32_t *pos) {    int min = 0, max = intrev32ifbe(is->length)-1, mid = -1;    int64_t cur = -1;    /* 集合是空的，还找啥 */    if (intrev32ifbe(is->length) == 0) {        if (pos) *pos = 0;        return 0;    } else {        /* 查找的value比集合中最大的值还大，还找啥 */        if (value > _intsetGet(is,max)) {            if (pos) *pos = intrev32ifbe(is->length);            return 0;        /* 同样，查找的value比集合中最小的值还小，还找啥 */        } else if (value < _intsetGet(is,0)) {            if (pos) *pos = 0;            return 0;        }    }	/* 二分查找算法进行搜索 */    while(max >= min) {        mid = ((unsigned int)min + (unsigned int)max) >> 1;        cur = _intsetGet(is,mid);        if (value > cur) {            min = mid+1;        } else if (value < cur) {            max = mid-1;        } else {            break;        }    }    /* value与cur相等，即意味着找到了value，返回1 */    if (value == cur) {        if (pos) *pos = mid;        return 1;    } else {        /* 没有找到，返回0。*pos被设置为min，即min索引所指向的元素大于value */        if (pos) *pos = min;        return 0;    }}
+/* Search for the position of "value". Return 1 when the value was found and
+ * sets "pos" to the position of the value within the intset. Return 0 when
+ * the value is not present in the intset and sets "pos" to the position
+ * where "value" can be inserted. */
+static uint8_t intsetSearch(intset *is, int64_t value, uint32_t *pos) {
+    int min = 0, max = intrev32ifbe(is->length)-1, mid = -1;
+    int64_t cur = -1;
+
+    /* 集合是空的，还找啥 */
+    if (intrev32ifbe(is->length) == 0) {
+        if (pos) *pos = 0;
+        return 0;
+    } else {
+        /* 查找的value比集合中最大的值还大，还找啥 */
+        if (value > _intsetGet(is,max)) {
+            if (pos) *pos = intrev32ifbe(is->length);
+            return 0;
+        /* 同样，查找的value比集合中最小的值还小，还找啥 */
+        } else if (value < _intsetGet(is,0)) {
+            if (pos) *pos = 0;
+            return 0;
+        }
+    }
+	/* 二分查找算法进行搜索 */
+    while(max >= min) {
+        mid = ((unsigned int)min + (unsigned int)max) >> 1;
+        cur = _intsetGet(is,mid);
+        if (value > cur) {
+            min = mid+1;
+        } else if (value < cur) {
+            max = mid-1;
+        } else {
+            break;
+        }
+    }
+    /* value与cur相等，即意味着找到了value，返回1 */
+    if (value == cur) {
+        if (pos) *pos = mid;
+        return 1;
+    } else {
+        /* 没有找到，返回0。*pos被设置为min，即min索引所指向的元素大于value */
+        if (pos) *pos = min;
+        return 0;
+    }
+}
 ```
 
 ### Get
@@ -246,19 +325,50 @@ static intset *intsetUpgradeAndAdd(intset *is, int64_t value) {
 注意：`intsetGet()`函数返回`0`,`1`表示获取成功与否，而获取的值由第三个参数指针`*value`指针承载。
 
 ```c
-/* Get the value at the given position. When this position is * out of range the function returns 0, when in range it returns 1. */uint8_t intsetGet(intset *is, uint32_t pos, int64_t *value) {    /*如果给定的位置小于集合的大小，才进行获取操作。如果大于，自然是超出范围，直接返回0。*/    if (pos < intrev32ifbe(is->length)) {        *value = _intsetGet(is,pos);        return 1;    }    return 0;}
+/* Get the value at the given position. When this position is
+ * out of range the function returns 0, when in range it returns 1. */
+uint8_t intsetGet(intset *is, uint32_t pos, int64_t *value) {
+    /*如果给定的位置小于集合的大小，才进行获取操作。如果大于，自然是超出范围，直接返回0。*/
+    if (pos < intrev32ifbe(is->length)) {
+        *value = _intsetGet(is,pos);
+        return 1;
+    }
+    return 0;
+}
 ```
 
 使用配置的编码给定位置的值。
 
 ```c
-/* Return the value at pos, using the configured encoding. */static int64_t _intsetGet(intset *is, int pos) {    return _intsetGetEncoded(is,pos,intrev32ifbe(is->encoding));}
+/* Return the value at pos, using the configured encoding. */
+static int64_t _intsetGet(intset *is, int pos) {
+    return _intsetGetEncoded(is,pos,intrev32ifbe(is->encoding));
+}
 ```
 
 根据给定的编码获取对应位置的值。
 
 ```c
-/* Return the value at pos, given an encoding. */static int64_t _intsetGetEncoded(intset *is, int pos, uint8_t enc) {    int64_t v64;    int32_t v32;    int16_t v16;	/*根据不同的编码类型获取对应位置的值*/    if (enc == INTSET_ENC_INT64) {        memcpy(&v64,((int64_t*)is->contents)+pos,sizeof(v64));        memrev64ifbe(&v64);        return v64;    } else if (enc == INTSET_ENC_INT32) {        memcpy(&v32,((int32_t*)is->contents)+pos,sizeof(v32));        memrev32ifbe(&v32);        return v32;    } else {        memcpy(&v16,((int16_t*)is->contents)+pos,sizeof(v16));        memrev16ifbe(&v16);        return v16;    }}
+/* Return the value at pos, given an encoding. */
+static int64_t _intsetGetEncoded(intset *is, int pos, uint8_t enc) {
+    int64_t v64;
+    int32_t v32;
+    int16_t v16;
+	/*根据不同的编码类型获取对应位置的值*/
+    if (enc == INTSET_ENC_INT64) {
+        memcpy(&v64,((int64_t*)is->contents)+pos,sizeof(v64));
+        memrev64ifbe(&v64);
+        return v64;
+    } else if (enc == INTSET_ENC_INT32) {
+        memcpy(&v32,((int32_t*)is->contents)+pos,sizeof(v32));
+        memrev32ifbe(&v32);
+        return v32;
+    } else {
+        memcpy(&v16,((int16_t*)is->contents)+pos,sizeof(v16));
+        memrev16ifbe(&v16);
+        return v16;
+    }
+}
 ```
 
 ### Set
@@ -266,7 +376,22 @@ static intset *intsetUpgradeAndAdd(intset *is, int64_t value) {
 将给定的值（`value`）插入到集合中给定的位置（`pos`）。
 
 ```c
-/* Set the value at pos, using the configured encoding. */static void _intsetSet(intset *is, int pos, int64_t value) {    /* 当前集合编码 */    uint32_t encoding = intrev32ifbe(is->encoding);	/* 将value设置到集合的指定位置上 */    if (encoding == INTSET_ENC_INT64) {        ((int64_t*)is->contents)[pos] = value;        memrev64ifbe(((int64_t*)is->contents)+pos);    } else if (encoding == INTSET_ENC_INT32) {        ((int32_t*)is->contents)[pos] = value;        memrev32ifbe(((int32_t*)is->contents)+pos);    } else {        ((int16_t*)is->contents)[pos] = value;        memrev16ifbe(((int16_t*)is->contents)+pos);    }}
+/* Set the value at pos, using the configured encoding. */
+static void _intsetSet(intset *is, int pos, int64_t value) {
+    /* 当前集合编码 */
+    uint32_t encoding = intrev32ifbe(is->encoding);
+	/* 将value设置到集合的指定位置上 */
+    if (encoding == INTSET_ENC_INT64) {
+        ((int64_t*)is->contents)[pos] = value;
+        memrev64ifbe(((int64_t*)is->contents)+pos);
+    } else if (encoding == INTSET_ENC_INT32) {
+        ((int32_t*)is->contents)[pos] = value;
+        memrev32ifbe(((int32_t*)is->contents)+pos);
+    } else {
+        ((int16_t*)is->contents)[pos] = value;
+        memrev16ifbe(((int16_t*)is->contents)+pos);
+    }
+}
 ```
 
 ### Move tail
@@ -274,6 +399,29 @@ static intset *intsetUpgradeAndAdd(intset *is, int64_t value) {
 将索引`from`之后的所有元素移动到索引`to`的位置。如果`from`大于`to`，表示向后移动，反之，则表示向前移动。
 
 ```c
-static void intsetMoveTail(intset *is, uint32_t from, uint32_t to) {    void *src, *dst;    //要移动的字节数（当前还仅仅是要一定的元素数）    uint32_t bytes = intrev32ifbe(is->length)-from;    //编码    uint32_t encoding = intrev32ifbe(is->encoding);    if (encoding == INTSET_ENC_INT64) {        /*src → from位置的指针 */        /*dst → to位置的指针 */        src = (int64_t*)is->contents+from;        dst = (int64_t*)is->contents+to;        /* *=计算，此时才是真正要移动的字节数 */        bytes *= sizeof(int64_t);    } else if (encoding == INTSET_ENC_INT32) {        src = (int32_t*)is->contents+from;        dst = (int32_t*)is->contents+to;        bytes *= sizeof(int32_t);    } else {        src = (int16_t*)is->contents+from;        dst = (int16_t*)is->contents+to;        bytes *= sizeof(int16_t);    }    /* 移动元素 */    memmove(dst,src,bytes);}
+static void intsetMoveTail(intset *is, uint32_t from, uint32_t to) {
+    void *src, *dst;
+    //要移动的字节数（当前还仅仅是要一定的元素数）
+    uint32_t bytes = intrev32ifbe(is->length)-from;
+    //编码
+    uint32_t encoding = intrev32ifbe(is->encoding);
+    if (encoding == INTSET_ENC_INT64) {
+        /*src → from位置的指针 */
+        /*dst → to位置的指针 */
+        src = (int64_t*)is->contents+from;
+        dst = (int64_t*)is->contents+to;
+        /* *=计算，此时才是真正要移动的字节数 */
+        bytes *= sizeof(int64_t);
+    } else if (encoding == INTSET_ENC_INT32) {
+        src = (int32_t*)is->contents+from;
+        dst = (int32_t*)is->contents+to;
+        bytes *= sizeof(int32_t);
+    } else {
+        src = (int16_t*)is->contents+from;
+        dst = (int16_t*)is->contents+to;
+        bytes *= sizeof(int16_t);
+    }
+    /* 移动元素 */
+    memmove(dst,src,bytes);
+}
 ```
-
